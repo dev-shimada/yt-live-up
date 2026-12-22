@@ -1,0 +1,11 @@
+# semtag でタグを作成するときに、新しいバージョンへ書き換えてコミットするファイル
+files:
+  - path: package.json
+    pattern: '"version": "{version}"'
+  - path: manifest.json
+    pattern: '"version": "{version}"'
+  # 依存パッケージの version を書き換えないよう、name とセットで指定する
+  - path: package-lock.json
+    pattern: "\n  \"name\": \"yt-live-up\",\n  \"version\": \"{version}\""
+  - path: package-lock.json
+    pattern: "\n      \"name\": \"yt-live-up\",\n      \"version\": \"{version}\""
