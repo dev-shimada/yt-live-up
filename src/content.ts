@@ -102,11 +102,72 @@ function resumeObserver(): void {
   }
 }
 
+// 自動展開を試した「もっと見る」（失敗しても繰り返さないように記録する）
+const autoExpanded = new WeakSet<Element>();
+
+/**
+ * 折りたたみ内のチャンネルは初回展開時まで読み込まれないため、
+ * 「もっと見る」を一度だけ開いて読み込ませ、並び替えたらすぐ閉じる。
+ * 展開を始めた場合は true を返す（並び替えは読み込み後に行う）
+ */
+function loadCollapsedEntries(items: Element): boolean {
+  const collapsible = items.querySelector(
+    "ytd-guide-collapsible-entry-renderer"
+  );
+  if (!collapsible || autoExpanded.has(collapsible)) return false;
+  if (getCollapsedEntries(items).length > 0) return false;
+
+  const expander =
+    collapsible.querySelector<HTMLElement>("#expander-item a");
+  if (!expander) return false;
+
+  autoExpanded.add(collapsible);
+  isSorting = true;
+  pauseObserver();
+
+  const focused = document.activeElement;
+  let done = false;
+
+  const finish = (): void => {
+    if (done) return;
+    done = true;
+    loadObserver.disconnect();
+    clearTimeout(timer);
+
+    isSorting = false;
+    sort();
+
+    collapsible.querySelector<HTMLElement>("#collapser-item a")?.click();
+    // 開閉で YouTube がサイドバーに移したフォーカスを元に戻す
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && items.contains(active)) {
+        active.blur();
+        if (focused instanceof HTMLElement && focused !== document.body) {
+          focused.focus({ preventScroll: true });
+        }
+      }
+    }, 100);
+    resumeObserver();
+  };
+
+  const loadObserver = new MutationObserver(() => {
+    if (getCollapsedEntries(items).length > 0) finish();
+  });
+  loadObserver.observe(collapsible, { childList: true, subtree: true });
+  // 読み込まれなければ表示中のチャンネルだけで並び替える
+  const timer = setTimeout(finish, 3000);
+
+  expander.click();
+  return true;
+}
+
 function sort(): void {
   if (isSorting) return;
 
   const items = findSubscriptionsItems();
   if (!items) return;
+  if (loadCollapsedEntries(items)) return;
 
   const visible = getVisibleEntries(items);
   const collapsed = getCollapsedEntries(items);
@@ -145,13 +206,11 @@ function sort(): void {
       "ytd-guide-collapsible-entry-renderer #expandable-items"
     );
     if (expandableItems) {
+      // 配信中が通常より多い場合は、通常をすべて退避する
       const toCollapse = normalVisible.splice(
-        normalVisible.length - liveCollapsed.length,
-        liveCollapsed.length
+        Math.max(0, normalVisible.length - liveCollapsed.length)
       );
-      for (const entry of toCollapse) {
-        expandableItems.insertBefore(entry, expandableItems.firstChild);
-      }
+      expandableItems.prepend(...toCollapse);
     }
   }
 
